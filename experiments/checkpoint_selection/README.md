@@ -11,6 +11,19 @@ python3 -m experiments.checkpoint_selection.readback --case limited-data --choic
 
 程序会分别载入第 50 步和第 1500 步。两次用相同前缀和随机种子续写，并核对权重以及分配给候选字符的原始分数（logits）。判断该保留哪份权重时，用同一批留出文本的平均预测损失来比较。两份权重都已保存，运行时无需训练。
 
+## 平均损失上升，每道题都答得更差了吗？
+
+验证文本里有一行以角色名 `MENENIUS:` 开头。取编号为 2 的窗口，模型看到最后六个字符 `NENIUS`，接下来应该是冒号。先猜猜，哪版权重会给这个冒号更高的概率？
+
+```sh
+python3 -m experiments.checkpoint_selection.readback --case limited-data --choice best --validation-window 2
+python3 -m experiments.checkpoint_selection.readback --case limited-data --choice last --validation-window 2
+```
+
+第 50 步给冒号的概率约为 1.69%，第 1500 步约为 66.91%。在这一题上，第 1500 步答得更好。把两条命令最后的 `2` 都换成 `0`：现在给出 `MENENI`，让模型接 `U`。这一次，哪版权重给正确字符的概率更高？
+
+表中的验证损失把 13,284 个位置的损失都算进平均值。挑某一道题可以看清一次预测怎样得分；要为整批留出文本选模型，还得回到整列验证损失。
+
 ## 把训练窗口放宽到 8,072 个
 
 原训练可以从 8,072 个窗口抽批次，验证题和初始化与上面相同。先只看截至第 1000 步的记录，再看完第 1500 步。你会在什么时候更新自己的选择？
