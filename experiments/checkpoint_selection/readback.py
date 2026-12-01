@@ -4,6 +4,8 @@ import argparse
 import json
 from pathlib import Path
 
+from experiments.causal_attention.attention import position_losses, sequence_examples
+from experiments.short_text.text_mlp import load_data
 from experiments.transformer_depth.compare import digest, generate
 from experiments.transformer_depth.model import forward
 
@@ -11,11 +13,33 @@ from experiments.transformer_depth.model import forward
 HERE = Path(__file__).resolve().parent
 
 
+def explain_validation_window(weights, original, index):
+    data = load_data(HERE.parent / 'short_text', original['config']['sequence_length'])
+    examples = sequence_examples(data['validation'])
+    if (data['vocabulary'] != original['vocabulary']
+            or digest(examples) != original['evaluation_sets_sha256']['validation']):
+        raise ValueError('Validation windows or vocabulary differ from the saved run.')
+    if not 0 <= index < len(examples):
+        raise ValueError(f'Validation window must be between 0 and {len(examples) - 1}.')
+
+    inputs, targets = examples[index]
+    vocabulary = data['vocabulary']
+    trace = forward(weights, inputs)
+    prefix = ''.join(vocabulary[token] for token in inputs)
+    target = vocabulary[targets[-1]]
+    probability = trace['probabilities'][-1][targets[-1]]
+    loss = position_losses(trace, targets)[-1]
+    print(f'验证窗口 {index} 的最后一题：看到 {prefix!r}，原文下一个字符是 {target!r}。')
+    print(f'这份权重给 {target!r} 的概率为 {probability:.6g}，这一题的损失为 {loss:.4f}。')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--case', choices=('original', 'limited-data'), default='original')
     parser.add_argument('--choice', choices=('best', 'last'), default='best')
     parser.add_argument('--last-observation', type=int, choices=(1000, 1500), default=1500)
+    parser.add_argument('--validation-window', type=int, metavar='INDEX',
+                        help='inspect the final next-character prediction in one held-out window (zero-based)')
     args = parser.parse_args()
 
     original = json.loads((HERE / 'experiment' / 'result.json').read_bytes())
@@ -57,6 +81,12 @@ def main():
         print(f"{observation['step']:>4}  {training:.4f}  {validation:.4f}")
     print(f'选中第 {step} 步。权重与回载后的 logits 均匹配。')
     print(f'从 {prefix!r} 生成的前 24 个字符（种子 31）：{sample[len(prefix):len(prefix) + 24]!r}')
+
+    if args.validation_window is not None:
+        try:
+            explain_validation_window(weights, original, args.validation_window)
+        except ValueError as error:
+            parser.error(str(error))
 
 
 if __name__ == '__main__':
